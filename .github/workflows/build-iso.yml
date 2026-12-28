@@ -12,21 +12,26 @@ jobs:
       image: alpine:3.19
 
     steps:
-      - name: Install ISO Build Dependencies
+      - name: Enable Community Repo & Install Build Tools
         run: |
+          MIRROR="dl-cdn.alpinelinux.org/alpine/v3.19"
+          printf "http://${MIRROR}/main\nhttp://${MIRROR}/community\n" > /etc/apk/repositories
           apk update
           apk add --no-cache \
             alpine-sdk build-base apk-tools alpine-conf busybox \
             fakeroot xorriso squashfs-tools grub grub-efi \
-            syslinux mtools dosfstools git
+            syslinux mtools dosfstools git abuild
 
       - name: Generate Signing Key
-        run: abuild-keygen -a -i -n
+        run: |
+          mkdir -p /root/.abuild
+          abuild-keygen -a -i -n
 
       - name: Clone Alpine 3.19 aports
         run: |
-          git clone --depth 1 --branch 3.19-stable \
-            https://alpinelinux.org /tmp/aports
+          GIT_HOST="gitlab.alpinelinux.org"
+          GIT_PATH="alpine/aports.git"
+          git clone --depth 1 --branch 3.19-stable "https://${GIT_HOST}/${GIT_PATH}" /tmp/aports
 
       - name: Create Overlay and Profile Scripts
         run: |
@@ -50,7 +55,10 @@ jobs:
           tmp="$(mktemp -d)"
           trap cleanup EXIT
 
-          mkdir -p "$tmp"/etc
+          mkdir -p "$tmp"/etc/apk
+          M="dl-cdn.alpinelinux.org/alpine/v3.19"
+          printf "http://${M}/main\nhttp://${M}/community\n" > "$tmp"/etc/apk/repositories
+
           makefile root:root 0644 "$tmp"/etc/hostname <<EOT
           $HOSTNAME
           EOT
@@ -78,7 +86,7 @@ jobs:
           if [ -z "\$DISPLAY" ] && [ "\$(tty)" = "/dev/tty1" ]; then
               exec startx
           fi
-          EOT
+          EOF
 
           makefile root:root 0755 "$tmp"/root/.xinitrc <<EOT
           #!/bin/sh
@@ -87,20 +95,21 @@ jobs:
           xset s noblank
 
           for i in \$(seq 1 15); do
-              nslookup https://mubilop.com >/dev/null 2>&1 && break
+              nslookup yyf.mubilop.com >/dev/null 2>&1 && break
               sleep 1
           done
 
           openbox &
           sleep 1
 
+          CDN="https://yyf.mubilop.com/file/663022fdaa7026c5/index.html"
           exec chromium-browser \\
             --start-fullscreen \\
             --no-first-run \\
             --no-sandbox \\
             --disable-infobars \\
             --disable-session-crashed-bubble \\
-            --app=https://mubilop.com
+            --app="\$CDN"
           EOT
 
           rc_add devfs sysinit
@@ -123,7 +132,7 @@ jobs:
             desc="Alpine 3.19 Chromium Xorg Fullscreen"
             apkovl="/tmp/aports/scripts/genapkovl-htmlos.sh"
             apks="$apks
-              dhcpcd ca-certificates
+              dhcpcd ca-certificates eudev
               xorg-server xf86-video-vesa xf86-video-fbdev xf86-input-libinput xinit
               openbox chromium gtk+3.0 adwaita-icon-theme font-noto
             "
@@ -134,12 +143,13 @@ jobs:
       - name: Build Bootable ISO
         run: |
           mkdir -p out
+          M="http://alpinelinux.org"
           sh /tmp/aports/scripts/mkimage.sh \
             --tag v3.19 \
             --outdir out \
             --arch x86_64 \
-            --repository https://alpinelinux.org \
-            --repository https://alpinelinux.org \
+            --repository "${M}/main" \
+            --repository "${M}/community" \
             --profile htmlos
 
       - name: Upload ISO Artifact
