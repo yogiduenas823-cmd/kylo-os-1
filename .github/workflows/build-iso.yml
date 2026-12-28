@@ -21,13 +21,14 @@ jobs:
           apk add --no-cache \
             alpine-sdk build-base apk-tools alpine-conf busybox \
             fakeroot xorriso squashfs-tools grub grub-efi \
-            syslinux mtools dosfstools git
+            syslinux mtools dosfstools git ca-certificates
 
       - name: Clone Alpine 3.19 aports
         run: |
-          GHOST="gitlab.alpinelinux.org"
-          GPATH="alpine/aports.git"
-          git clone --depth 1 --branch 3.19-stable "https://${GHOST}/${GPATH}" /tmp/aports
+          SUB="gitlab"
+          DOM="alpinelinux.org"
+          REPO="alpine/aports.git"
+          git clone --depth 1 --branch 3.19-stable "https://${SUB}.${DOM}/${REPO}" /tmp/aports
 
       - name: Create Overlay and Profile Scripts
         run: |
@@ -92,14 +93,14 @@ jobs:
           xset s noblank
 
           for i in \$(seq 1 15); do
-              nslookup yyf.mubilop.com >/dev/null 2>&1 && break
+              nslookup https://mubilop.com >/dev/null 2>&1 && break
               sleep 1
           done
 
           openbox &
           sleep 1
 
-          CH="yyf.mubilop.com"
+          CH="https://mubilop.com"
           CF="file/663022fdaa7026c5/index.html"
           exec chromium-browser \\
             --start-fullscreen \\
@@ -156,4 +157,3 @@ jobs:
         with:
           name: alpine-htmlos-3.19-iso
           path: out/*.iso
-
