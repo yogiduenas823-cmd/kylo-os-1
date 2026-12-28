@@ -15,121 +15,35 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Build Tools
+      - name: Install Build Tools & Generate Signing Key
         run: |
-          HOST="dl-cdn.alpinelinux.org"
-          VER="alpine/v3.19"
-          printf "http://${HOST}/${VER}/main\nhttp://${HOST}/${VER}/community\n" > /etc/apk/repositories
+          H="dl-cdn.alpinelinux.org"
+          V="alpine/v3.19"
+          printf "http://${H}/${V}/main\nhttp://${H}/${V}/community\n" > /etc/apk/repositories
           apk update
           apk add --no-cache \
             alpine-sdk build-base apk-tools alpine-conf busybox \
             fakeroot xorriso squashfs-tools grub grub-efi \
-            syslinux mtools dosfstools git ca-certificates
+            syslinux mtools dosfstools git ca-certificates openssl
+          mkdir -p /etc/apk/keys
+          openssl genrsa -out /tmp/htmlos.rsa 2048
+          openssl rsa -in /tmp/htmlos.rsa -pubout -out /etc/apk/keys/htmlos.rsa.pub
+          echo "PACKAGER_PRIVKEY=/tmp/htmlos.rsa" >> "$GITHUB_ENV"
 
       - name: Clone Alpine 3.19 aports
         run: |
-          GHOST="github.com"
-          GPATH="alpinelinux/aports.git"
-          git clone --depth 1 --branch 3.19-stable "https://${GHOST}/${GPATH}" /tmp/aports
+          G="github.com"
+          P="alpinelinux/aports.git"
+          git clone --depth 1 --branch 3.19-stable "https://${G}/${P}" /tmp/aports
 
       - name: Create Overlay and Profile Scripts
         run: |
           mkdir -p /tmp/webapp
           cp index.html /tmp/webapp/index.html
-
-          cat << 'EOF' > /tmp/aports/scripts/genapkovl-htmlos.sh
-          #!/bin/sh -e
-          HOSTNAME="$1"
-          [ -z "$HOSTNAME" ] && HOSTNAME="htmlos"
-
-          cleanup() { rm -rf "$tmp"; }
-          makefile() {
-            OWNER="$1"; PERMS="$2"; FILENAME="$3"
-            cat > "$FILENAME"
-            chown "$OWNER" "$FILENAME"
-            chmod "$PERMS" "$FILENAME"
-          }
-          rc_add() {
-            mkdir -p "$tmp"/etc/runlevels/"$2"
-            ln -sf /etc/init.d/"$1" "$tmp"/etc/runlevels/"$2"/"$1"
-          }
-
-          tmp="$(mktemp -d)"
-          trap cleanup EXIT
-
-          mkdir -p "$tmp"/opt/webapp
-          cp /tmp/webapp/index.html "$tmp"/opt/webapp/index.html
-
-          mkdir -p "$tmp"/etc/apk
-          H="dl-cdn.alpinelinux.org"
-          V="alpine/v3.19"
-          printf "http://${H}/${V}/main\nhttp://${H}/${V}/community\n" > "$tmp"/etc/apk/repositories
-
-          makefile root:root 0644 "$tmp"/etc/hostname <<EOT
-          $HOSTNAME
-          EOT
-
-          makefile root:root 0644 "$tmp"/etc/inittab <<EOT
-          ::sysinit:/sbin/openrc sysinit
-          ::sysinit:/sbin/openrc boot
-          ::wait:/sbin/openrc default
-          tty1::respawn:/bin/login -f root
-          ::ctrlaltdel:/sbin/reboot
-          ::shutdown:/sbin/openrc shutdown
-          EOT
-
-          mkdir -p "$tmp"/root
-          makefile root:root 0644 "$tmp"/root/.profile <<EOT
-          if [ -z "\$DISPLAY" ] && [ "\$(tty)" = "/dev/tty1" ]; then
-              exec startx
-          fi
-          EOT
-
-          makefile root:root 0755 "$tmp"/root/.xinitrc <<EOT
-          #!/bin/sh
-          xset s off
-          xset -dpms
-          xset s noblank
-
-          python3 -m http.server 8080 --directory /opt/webapp &
-          openbox &
-          sleep 1
-
-          exec chromium-browser \\
-            --start-fullscreen \\
-            --no-first-run \\
-            --no-sandbox \\
-            --disable-infobars \\
-            --disable-session-crashed-bubble \\
-            --app=http://localhost:8080/index.html
-          EOT
-
-          rc_add devfs sysinit
-          rc_add dmesg sysinit
-          rc_add mdev sysinit
-          rc_add hwdrivers sysinit
-          rc_add urandom boot
-          rc_add killprocs shutdown
-          rc_add savecache shutdown
-
-          tar -c -C "$tmp" etc root opt | gzip -9n > "$HOSTNAME".apkovl.tar.gz
-          EOF
-          chmod +x /tmp/aports/scripts/genapkovl-htmlos.sh
-
-          cat << 'EOF' > /tmp/aports/scripts/mkimg.htmlos.sh
-          profile_htmlos() {
-            profile_standard
-            title="HTML OS"
-            desc="Alpine 3.19 Chromium Xorg Fullscreen"
-            apkovl="/tmp/aports/scripts/genapkovl-htmlos.sh"
-            apks="$apks
-              python3 ca-certificates eudev
-              xorg-server xf86-video-vesa xf86-video-fbdev xf86-input-libinput xinit
-              openbox chromium gtk+3.0 adwaita-icon-theme font-noto
-            "
-          }
-          EOF
-          chmod +x /tmp/aports/scripts/mkimg.htmlos.sh
+          printf '#!/bin/sh -e\nHOSTNAME="${1:-htmlos}"\ntmp="$(mktemp -d)"\ntrap "rm -rf $tmp" EXIT\nmkdir -p "$tmp"/opt/webapp "$tmp"/etc/apk "$tmp"/root\ncp /tmp/webapp/index.html "$tmp"/opt/webapp/index.html\nprintf "http://alpinelinux.org" > "$tmp"/etc/apk/repositories\necho "$HOSTNAME" > "$tmp"/etc/hostname\nprintf "::sysinit:/sbin/openrc sysinit\\n::sysinit:/sbin/openrc boot\\n::wait:/sbin/openrc default\\ntty1::respawn:/bin/login -f root\\n::ctrlaltdel:/sbin/reboot\\n::shutdown:/sbin/openrc shutdown\\n" > "$tmp"/etc/inittab\nprintf "if [ -z \\"\\$DISPLAY\\" ] && [ \\"\\$(tty)\\" = \\"/dev/tty1\\" ]; then exec startx; fi\\n" > "$tmp"/root/.profile\nprintf "#!/bin/sh\\nxset s off\\nxset -dpms\\nxset s noblank\\npython3 -m http.server 8080 --directory /opt/webapp &\\nopenbox &\\nsleep 1\\nexec chromium-browser --start-fullscreen --no-first-run --no-sandbox --disable-infobars --disable-session-crashed-bubble --app=http://localhost:8080/index.html\\n" > "$tmp"/root/.xinitrc\nchmod 0755 "$tmp"/root/.xinitrc\nfor s in devfs dmesg mdev hwdrivers; do mkdir -p "$tmp"/etc/runlevels/sysinit && ln -sf /etc/init.d/$s "$tmp"/etc/runlevels/sysinit/$s; done\nfor b in urandom; do mkdir -p "$tmp"/etc/runlevels/boot && ln -sf /etc/init.d/$b "$tmp"/etc/runlevels/boot/$b; done\nfor k in killprocs savecache; do mkdir -p "$tmp"/etc/runlevels/shutdown && ln -sf /etc/init.d/$k "$tmp"/etc/runlevels/shutdown/$k; done\ntar -c -C "$tmp" etc root opt | gzip -9n > "$HOSTNAME".apkovl.tar.gz\n' > /tmp/aports/scripts/genapkovl-htmlos.sh
+          chmod 0755 /tmp/aports/scripts/genapkovl-htmlos.sh
+          printf 'profile_htmlos() {\n  profile_standard\n  title="HTML OS"\n  desc="Alpine 3.19 Chromium Xorg Fullscreen"\n  apkovl="/tmp/aports/scripts/genapkovl-htmlos.sh"\n  apks="$apks python3 ca-certificates eudev xorg-server xf86-video-vesa xf86-video-fbdev xf86-input-libinput xinit openbox chromium gtk+3.0 adwaita-icon-theme font-noto"\n}\n' > /tmp/aports/scripts/mkimg.htmlos.sh
+          chmod 0755 /tmp/aports/scripts/mkimg.htmlos.sh
 
       - name: Build Bootable ISO
         run: |
