@@ -28,10 +28,9 @@ jobs:
 
       - name: Clone Alpine 3.19 aports
         run: |
-          SUB="gitlab"
-          DOM="alpinelinux.org"
-          REPO="alpine/aports.git"
-          git clone --depth 1 --branch 3.19-stable "https://${SUB}.${DOM}/${REPO}" /tmp/aports
+          GHOST="github.com"
+          GPATH="alpinelinux/aports.git"
+          git clone --depth 1 --branch 3.19-stable "https://${GHOST}/${GPATH}" /tmp/aports
 
       - name: Create Overlay and Profile Scripts
         run: |
