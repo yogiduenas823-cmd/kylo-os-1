@@ -21,11 +21,7 @@ jobs:
           apk add --no-cache \
             alpine-sdk build-base apk-tools alpine-conf busybox \
             fakeroot xorriso squashfs-tools grub grub-efi \
-            syslinux mtools dosfstools git abuild
-
-      - name: Generate Signing Key
-        run: |
-          abuild-keygen -a -i -n
+            syslinux mtools dosfstools git
 
       - name: Clone Alpine 3.19 aports
         run: |
@@ -160,3 +156,4 @@ jobs:
         with:
           name: alpine-htmlos-3.19-iso
           path: out/*.iso
+
