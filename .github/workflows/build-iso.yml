@@ -12,6 +12,9 @@ jobs:
       image: alpine:3.19
 
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
       - name: Install Build Tools
         run: |
           HOST="dl-cdn.alpinelinux.org"
@@ -32,6 +35,9 @@ jobs:
 
       - name: Create Overlay and Profile Scripts
         run: |
+          mkdir -p /tmp/webapp
+          cp index.html /tmp/webapp/index.html
+
           cat << 'EOF' > /tmp/aports/scripts/genapkovl-htmlos.sh
           #!/bin/sh -e
           HOSTNAME="$1"
@@ -52,6 +58,9 @@ jobs:
           tmp="$(mktemp -d)"
           trap cleanup EXIT
 
+          mkdir -p "$tmp"/opt/webapp
+          cp /tmp/webapp/index.html "$tmp"/opt/webapp/index.html
+
           mkdir -p "$tmp"/etc/apk
           H="dl-cdn.alpinelinux.org"
           V="alpine/v3.19"
@@ -59,15 +68,6 @@ jobs:
 
           makefile root:root 0644 "$tmp"/etc/hostname <<EOT
           $HOSTNAME
-          EOT
-
-          mkdir -p "$tmp"/etc/network
-          makefile root:root 0644 "$tmp"/etc/network/interfaces <<EOT
-          auto lo
-          iface lo inet loopback
-
-          auto eth0
-          iface eth0 inet dhcp
           EOT
 
           makefile root:root 0644 "$tmp"/etc/inittab <<EOT
@@ -92,35 +92,28 @@ jobs:
           xset -dpms
           xset s noblank
 
-          for i in \$(seq 1 15); do
-              nslookup https://mubilop.com >/dev/null 2>&1 && break
-              sleep 1
-          done
-
+          python3 -m http.server 8080 --directory /opt/webapp &
           openbox &
           sleep 1
 
-          CH="https://mubilop.com"
-          CF="file/663022fdaa7026c5/index.html"
           exec chromium-browser \\
             --start-fullscreen \\
             --no-first-run \\
             --no-sandbox \\
             --disable-infobars \\
             --disable-session-crashed-bubble \\
-            --app="https://${CH}/${CF}"
+            --app=http://localhost:8080/index.html
           EOT
 
           rc_add devfs sysinit
           rc_add dmesg sysinit
           rc_add mdev sysinit
           rc_add hwdrivers sysinit
-          rc_add networking boot
           rc_add urandom boot
           rc_add killprocs shutdown
           rc_add savecache shutdown
 
-          tar -c -C "$tmp" etc root | gzip -9n > "$HOSTNAME".apkovl.tar.gz
+          tar -c -C "$tmp" etc root opt | gzip -9n > "$HOSTNAME".apkovl.tar.gz
           EOF
           chmod +x /tmp/aports/scripts/genapkovl-htmlos.sh
 
@@ -131,7 +124,7 @@ jobs:
             desc="Alpine 3.19 Chromium Xorg Fullscreen"
             apkovl="/tmp/aports/scripts/genapkovl-htmlos.sh"
             apks="$apks
-              dhcpcd ca-certificates eudev
+              python3 ca-certificates eudev
               xorg-server xf86-video-vesa xf86-video-fbdev xf86-input-libinput xinit
               openbox chromium gtk+3.0 adwaita-icon-theme font-noto
             "
