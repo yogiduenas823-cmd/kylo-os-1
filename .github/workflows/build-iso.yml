@@ -48,4 +48,23 @@ jobs:
           printf '#!/bin/sh -e\nHOSTNAME="${1:-htmlos}"\ntmp="$(mktemp -d)"\ntrap "rm -rf $tmp" EXIT\nmkdir -p "$tmp"/opt/webapp "$tmp"/etc/apk "$tmp"/root\ncp /tmp/webapp/index.html "$tmp"/opt/webapp/index.html\nprintf "http://alpinelinux.org" > "$tmp"/etc/apk/repositories\necho "$HOSTNAME" > "$tmp"/etc/hostname\nprintf "::sysinit:/sbin/openrc sysinit\\n::sysinit:/sbin/openrc boot\\n::wait:/sbin/openrc default\\ntty1::respawn:/bin/login -f root\\n::ctrlaltdel:/sbin/reboot\\n::shutdown:/sbin/openrc shutdown\\n" > "$tmp"/etc/inittab\nprintf "if [ -z \\"\\$DISPLAY\\" ] && [ \\"\\$(tty)\\" = \\"/dev/tty1\\" ]; then exec startx; fi\\n" > "$tmp"/root/.profile\nprintf "#!/bin/sh\\nxset s off\\nxset -dpms\\nxset s noblank\\npython3 -m http.server 8080 --directory /opt/webapp &\\nopenbox &\\nsleep 1\\nexec chromium-browser --start-fullscreen --no-first-run --no-sandbox --disable-infobars --disable-session-crashed-bubble --app=http://localhost:8080/index.html\\n" > "$tmp"/root/.xinitrc\nchmod 0755 "$tmp"/root/.xinitrc\nfor s in devfs dmesg mdev hwdrivers; do mkdir -p "$tmp"/etc/runlevels/sysinit && ln -sf /etc/init.d/$s "$tmp"/etc/runlevels/sysinit/$s; done\nfor b in urandom; do mkdir -p "$tmp"/etc/runlevels/boot && ln -sf /etc/init.d/$b "$tmp"/etc/runlevels/boot/$b; done\nfor k in killprocs savecache; do mkdir -p "$tmp"/etc/runlevels/shutdown && ln -sf /etc/init.d/$k "$tmp"/etc/runlevels/shutdown/$k; done\ntar -c -C "$tmp" etc root opt | gzip -9n > "$HOSTNAME".apkovl.tar.gz\n' > /tmp/aports/scripts/genapkovl-htmlos.sh
           chmod 0755 /tmp/aports/scripts/genapkovl-htmlos.sh
           printf 'profile_htmlos() {\n  profile_standard\n  title="HTML OS"\n  desc="Alpine 3.19 Chromium Xorg Fullscreen"\n  apkovl="/tmp/aports/scripts/genapkovl-htmlos.sh"\n  apks="$apks python3 ca-certificates eudev xorg-server xf86-video-vesa xf86-video-fbdev xf86-input-libinput xinit openbox chromium gtk+3.0 adwaita-icon-theme font-noto"\n}\n' > /tmp/aports/scripts/mkimg.htmlos.sh
-          chmod 0755 /tmp/aports/scripts/mkimg
+          chmod 0755 /tmp/aports/scripts/mkimg.htmlos.sh
+
+      - name: Build Bootable ISO
+        run: |
+          mkdir -p out
+          H="dl-cdn.alpinelinux.org"
+          V="alpine/v3.19"
+          sh /tmp/aports/scripts/mkimage.sh \
+            --tag v3.19 \
+            --outdir out \
+            --arch x86_64 \
+            --repository "http://${H}/${V}/main" \
+            --repository "http://${H}/${V}/community" \
+            --profile htmlos
+
+      - name: Upload ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpine-htmlos-3.19-iso
+          path: out/*.iso
