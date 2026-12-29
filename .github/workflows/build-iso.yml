@@ -15,7 +15,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Build Tools & Generate Signing Key
+      - name: Install Build Tools & Signing Key
         run: |
           H="dl-cdn.alpinelinux.org"
           V="alpine/v3.19"
@@ -24,11 +24,17 @@ jobs:
           apk add --no-cache \
             alpine-sdk build-base apk-tools alpine-conf busybox \
             fakeroot xorriso squashfs-tools grub grub-efi \
-            syslinux mtools dosfstools git ca-certificates openssl
-          mkdir -p /etc/apk/keys
-          openssl genrsa -out /tmp/htmlos.rsa 2048
-          openssl rsa -in /tmp/htmlos.rsa -pubout -out /etc/apk/keys/htmlos.rsa.pub
-          echo "PACKAGER_PRIVKEY=/tmp/htmlos.rsa" >> "$GITHUB_ENV"
+            syslinux mtools dosfstools git ca-certificates openssl abuild
+
+          # Generate a valid abuild signing keypair and install the public key
+          # into /etc/apk/keys (where mkimage.sh / apk expects it)
+          mkdir -p /etc/apk/keys /root/.abuild
+          abuild-keygen -a -i -n
+          KEY_PRIV="$(ls /root/.abuild/*.rsa | head -n 1)"
+          KEY_PUB="${KEY_PRIV}.pub"
+          cp "$KEY_PUB" /tmp/htmlos.rsa.pub
+          cp "$KEY_PRIV" /tmp/htmlos.rsa
+          echo "PACKAGER_PRIVKEY=$KEY_PRIV" >> "$GITHUB_ENV"
 
       - name: Clone Alpine 3.19 aports
         run: |
